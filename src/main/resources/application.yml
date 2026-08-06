@@ -1,0 +1,112 @@
+# =====================================================================
+# URL Shortener — Application Configuration
+# All environment-specific values are externalized via ${ENV_VAR}.
+# See README "Environment Variables" section for the full list.
+# =====================================================================
+
+spring:
+  application:
+    name: url-shortener
+
+  # --- Database ---
+  # Production: set DATABASE_URL, DATABASE_USERNAME, DATABASE_PASSWORD in env/secrets.
+  # The `default` profile targets the embedded PostgreSQL (real PG binaries) used for
+  # local development in this sandbox. Set SPRING_DATASOURCE_URL to override.
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/urlshortener}
+    username: ${DATABASE_USERNAME:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      # In dev we let Hibernate create the schema; in production use 'validate'
+      # and manage schema via migration tooling (Flyway/Liquibase).
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+    open-in-view: false
+
+  # --- Redis ---
+  # Set REDIS_URL (e.g. rediss://default:token@host:port) or REDIS_HOST/PORT.
+  # If Redis is NOT configured, the service degrades to Postgres-only lookups.
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      # NOTE: for URL-based Redis (e.g. Upstash rediss:// TLS) set the
+      # SPRING_DATA_REDIS_URL env var instead; it overrides host/port.
+      # Do NOT set an empty url property — Lettuce rejects it.
+
+  # --- Async (analytics pipeline) ---
+  task:
+    execution:
+      pool:
+        core-size: 4
+        max-size: 8
+        queue-capacity: 500
+      thread-name-prefix: analytics-
+  mvc:
+    async:
+      request-timeout: 10000
+
+server:
+  port: ${SERVER_PORT:8080}
+
+# --- App-specific settings ---
+app:
+  # Public base URL used to build full short URLs in responses.
+  base-url: ${APP_BASE_URL:http://localhost:8080}
+  # Cache TTL for the redirect hot path (seconds).
+  cache-ttl-seconds: ${CACHE_TTL_SECONDS:86400}
+  # Rate limiting: token bucket capacity & refill per hour for /shorten.
+  rate-limit:
+    capacity: ${RATE_LIMIT_CAPACITY:100}
+    refill-per-hour: ${RATE_LIMIT_REFILL_PER_HOUR:100}
+  # CORS / allowed origins (optional)
+  allowed-origins: ${ALLOWED_ORIGINS:*}
+
+# --- Resilience4j circuit breaker around Redis calls ---
+resilience4j:
+  circuitbreaker:
+    instances:
+      redis:
+        # Fail open: when Redis is unavailable we let calls through to Postgres
+        register-health-indicator: true
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        wait-duration-in-open-state: 10s
+        failure-rate-threshold: 50
+        record-exceptions:
+          - java.io.IOException
+          - org.springframework.data.redis.RedisConnectionFailureException
+          - io.lettuce.core.RedisConnectionException
+  timelimiter:
+    instances:
+      redis:
+        timeout-duration: 2s
+
+# --- Actuator ---
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+  health:
+    redis:
+      enabled: true
+    circuitbreakers:
+      enabled: true
+
+logging:
+  level:
+    root: INFO
+    com.example.urlshortener: DEBUG
+    io.github.resilience4j: INFO

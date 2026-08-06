@@ -1,0 +1,27 @@
+# Build output
+target/
+*.class
+*.jar
+*.war
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local toolchain (portable JDK/Maven — download via env.sh, ~360MB)
+.tools/
+
+# Local environment / secrets
+.env
+*.local
+
+# Logs
+*.log
